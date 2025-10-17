@@ -1,7 +1,7 @@
 #include "INIAccess.h"
 #include "Assert.h"
 #include <stdlib.h>
-#include <Try.h>
+#include "Exception.h"
 #include <string.h>
 
 const char *PairTypeMismatchMessage = "Type mismatch detected while reading data from INI pair";
@@ -60,7 +60,7 @@ static void *INIAllocate(INI *INI, size_t size)
         nextSize = (nextSize * ArenaScaleMultiplier) / ArenaScaleDivisor;
 
     INIArena *newArena = malloc(nextSize);
-    Assert(newArena != NULL, errno, NULL);
+    Assert(newArena != NULL, errno);
 
     newArena->Size = nextSize;
     newArena->Used = sizeof(*newArena) + size;
@@ -73,8 +73,8 @@ static void *INIAllocate(INI *INI, size_t size)
 
 INISection *INIFindSection(INI *INI, char *sectionName)
 {
-    Assert(INI, EINVAL, NULL);
-    Assert(sectionName, EINVAL, NULL);
+    Assert(INI, EINVAL);
+    Assert(sectionName, EINVAL);
 
     for(INISection *section = INI->FirstSection; section != NULL; section = section->NextSection)
     {
@@ -85,15 +85,15 @@ INISection *INIFindSection(INI *INI, char *sectionName)
     return NULL;
 }
 
-int INIRemoveSection(INI *INI, INISection *section)
+void INIRemoveSection(INI *INI, INISection *section)
 {
-    Assert(INI, EINVAL, -1);
-    Assert(section, EINVAL, -1);
+    Assert(INI, EINVAL);
+    Assert(section, EINVAL);
 
     if(INI->FirstSection == section)
     {
         INI->FirstSection = section->NextSection;
-        return 0;
+        return;
     }
 
     for(INISection *iteratingSection = INI->FirstSection; iteratingSection != NULL; iteratingSection = iteratingSection->NextSection)
@@ -101,21 +101,19 @@ int INIRemoveSection(INI *INI, INISection *section)
         if(iteratingSection->NextSection == section)    
         {
             iteratingSection->NextSection = section->NextSection;
-            return 0;
+            return;
         }
     }
-
-    return 0;
 }
 
 static void *INIAddLinkedListElement(INI *INI, void **firstElement, size_t elementSize, size_t nextElementOffset)
 {
-    Assert(INI, EINVAL, NULL);
-    Assert(firstElement, EINVAL, NULL);
-    Assert(nextElementOffset < elementSize, EINVAL, NULL);
+    Assert(INI, EINVAL);
+    Assert(firstElement, EINVAL);
+    Assert(nextElementOffset < elementSize, EINVAL);
 
     void *newElement;
-    TryNotNull(newElement = INIAllocate(INI, elementSize), NULL);
+    newElement = INIAllocate(INI, elementSize);
     *(void **)((char *)newElement + nextElementOffset) = NULL;
 
     void *element = *firstElement;
@@ -132,16 +130,18 @@ static void *INIAddLinkedListElement(INI *INI, void **firstElement, size_t eleme
 
 INISection *INIAddSection(INI *INI, char *sectionName)
 {
-    Assert(INI, EINVAL, NULL);
-    Assert(sectionName, EINVAL, NULL);
-    AssertMsg(INIFindSection(INI, sectionName) == NULL, EINVAL, NULL, "Cannot add a section with a name that is already in use by another section");
+    Assert(INI, EINVAL);
+    Assert(sectionName, EINVAL);
+
+    if(INIFindSection(INI, sectionName) != NULL)
+        return NULL;
 
     char *storedSectionName;
-    TryNotNull(storedSectionName = INIAllocate(INI, strlen(sectionName) + 1), NULL);
+    storedSectionName = INIAllocate(INI, strlen(sectionName) + 1);
     strcpy(storedSectionName, sectionName);
 
     INISection *newSection;
-    TryNotNull(newSection = INIAddLinkedListElement(INI, (void **)&INI->FirstSection, sizeof(*newSection), offsetof(INISection, NextSection)), NULL);
+    newSection = INIAddLinkedListElement(INI, (void **)&INI->FirstSection, sizeof(*newSection), offsetof(INISection, NextSection));
     newSection->Name = storedSectionName;
     newSection->FirstPair = NULL;
 
@@ -150,17 +150,19 @@ INISection *INIAddSection(INI *INI, char *sectionName)
 
 static INIPair *INIAddPair(INI *INI, INISection *section, char *key)
 {
-    Assert(INI, EINVAL, NULL);
-    Assert(section, EINVAL, NULL);
-    Assert(key, EINVAL, NULL);
-    AssertMsg(INIFindPair(section, key) == NULL, EINVAL, NULL, "Cannot add a pair with a key that is already in use by another pair");
+    Assert(INI, EINVAL);
+    Assert(section, EINVAL);
+    Assert(key, EINVAL);
+
+    if(INIFindPair(section, key) != NULL)
+        return NULL;
 
     char *storedKeyName;
-    TryNotNull(storedKeyName = INIAllocate(INI, strlen(key) + 1), NULL);
+    storedKeyName = INIAllocate(INI, strlen(key) + 1);
     strcpy(storedKeyName, key);
 
     INIPair *newPair;
-    TryNotNull(newPair = INIAddLinkedListElement(INI, (void **)&section->FirstPair, sizeof(*newPair), offsetof(INIPair, NextPair)), NULL);
+    newPair = INIAddLinkedListElement(INI, (void **)&section->FirstPair, sizeof(*newPair), offsetof(INIPair, NextPair));
     newPair->Key = storedKeyName;
     newPair->Value = NULL;
     newPair->Type = INITypeInvalid;
@@ -170,8 +172,8 @@ static INIPair *INIAddPair(INI *INI, INISection *section, char *key)
 
 INIPair *INIFindPair(INISection *section, char *key)
 {
-    Assert(section, EINVAL, NULL);
-    Assert(key, EINVAL, NULL);
+    Assert(section, EINVAL);
+    Assert(key, EINVAL);
 
     for(INIPair *pair = section->FirstPair; pair != NULL; pair = pair->NextPair)
     {
@@ -184,8 +186,8 @@ INIPair *INIFindPair(INISection *section, char *key)
 
 int INIRemovePair(INISection *section, INIPair *pair)
 {
-    Assert(section, EINVAL, -1);
-    Assert(pair, EINVAL, -1);
+    Assert(section, EINVAL);
+    Assert(pair, EINVAL);
 
     if(section->FirstPair == pair)
     {
@@ -202,22 +204,21 @@ int INIRemovePair(INISection *section, INIPair *pair)
         }
     }
 
-    return 0;
+    return -1;
 }
 
 int INIFindAndRemovePair(INISection *section, char *key)
 {
-    INIPair *pair;
-    TryNotNull(pair = INIFindPair(section, key), -1);
-    Try(INIRemovePair(section, pair), -1);
-
-    return 0;
+    INIPair *pair = INIFindPair(section, key);
+    if(pair == NULL)
+        return -1;
+    return INIRemovePair(section, pair);
 }
 
 void *INIGetValue(INIPair *pair, enum INIType type)
 {
-    Assert(pair, EINVAL, NULL);
-    AssertMsg(pair->Type == type, EINVAL, NULL, PairTypeMismatchMessage);
+    Assert(pair, EINVAL);
+    AssertMsg(pair->Type == type, EINVAL, PairTypeMismatchMessage);
     return pair->Value;
 }
 
@@ -232,16 +233,16 @@ INIPair *INIAddValue(INI *INI, INISection *section, char *key, enum INIType type
     // Callees have asserts
 
     INIPair *pair;
-    TryNotNull(pair = INIAddPair(INI, section, key), NULL);
-    Try(INISetValue(INI, pair, type, value), NULL);
+    pair = INIAddPair(INI, section, key);
+    INISetValue(INI, pair, type, value);
 
     return pair;
 }
 
-int INISetValue(INI *INI, INIPair *pair, enum INIType type, void *value)
+void INISetValue(INI *INI, INIPair *pair, enum INIType type, void *value)
 {
-    Assert(pair, EINVAL, -1);
-    Assert(value, EINVAL, -1);
+    Assert(pair, EINVAL);
+    Assert(value, EINVAL);
 
     void *storedValue;
 
@@ -250,14 +251,14 @@ int INISetValue(INI *INI, INIPair *pair, enum INIType type, void *value)
         case INITypeString:
         {
             // Could optimize to not allocate extra for smaller strings
-            TryNotNull(storedValue = INIAllocate(INI, strlen((char *)value) + 1), -1);
+            storedValue = INIAllocate(INI, strlen((char *)value) + 1);
             strcpy(storedValue, value);
             break;
         }
         case INITypeFloat:
         {
             if(pair->Type != INITypeFloat)
-                TryNotNull(storedValue = INIAllocate(INI, sizeof(double)), -1);
+                storedValue = INIAllocate(INI, sizeof(double));
             else
                 storedValue = pair->Value;
 
@@ -265,22 +266,21 @@ int INISetValue(INI *INI, INIPair *pair, enum INIType type, void *value)
             break;
         }
         default:
-            Throw(EINVAL, -1, "Invalid INIType detected while setting value");
+            Throw(EINVAL, "Invalid INIType detected while setting value");
     }
 
     pair->Value = storedValue;
     pair->Type = type;
-
-    return 0;
 }
 
 int INIFindAndSetValue(INI *INI, INISection *section, char *key, enum INIType type, void *value)
 {
     // Callees have asserts
 
-    INIPair *pair;
-    TryNotNull(pair = INIFindPair(section, key), -1);
-    Try(INISetValue(INI, pair, type, value), -1);
+    INIPair *pair = INIFindPair(section, key);
+    if(pair == NULL)
+        return -1;
+    INISetValue(INI, pair, type, value);
 
     return 0;
 }
@@ -302,9 +302,9 @@ INIPair *INIAddString(INI *INI, INISection *section, char *key, char *string)
     return INIAddValue(INI, section, key, INITypeString, string);
 }
 
-int INISetString(INI *INI, INIPair *pair, char *string)
+void INISetString(INI *INI, INIPair *pair, char *string)
 {
-    return INISetValue(INI, pair, INITypeString, string);
+    INISetValue(INI, pair, INITypeString, string);
 }
 
 int INIFindAndSetString(INI *INI, INISection *section, char *key, char *string)
@@ -327,9 +327,9 @@ INIPair *INIAddFloat(INI *INI, INISection *section, char *key, double number)
     return INIAddValue(INI, section, key, INITypeFloat, &number);
 }
 
-int INISetFloat(INI *INI, INIPair *pair, double number)
+void INISetFloat(INI *INI, INIPair *pair, double number)
 {
-    return INISetValue(INI, pair, INITypeFloat, &number);
+    INISetValue(INI, pair, INITypeFloat, &number);
 }
 
 int INIFindAndSetFloat(INI* INI, INISection *section, char *key, double number)
@@ -339,8 +339,8 @@ int INIFindAndSetFloat(INI* INI, INISection *section, char *key, double number)
 
 int INIStreamRead(INI *INI, INIStream *stream)
 {
-    Assert(INI, EINVAL, INIStreamStatusFatalFailure);
-    Assert(stream, EINVAL, INIStreamStatusFatalFailure);
+    Assert(INI, EINVAL);
+    Assert(stream, EINVAL);
 
     ListChar *lineBuffer = (ListChar *)&stream->LineBuffer;
 
@@ -349,7 +349,7 @@ int INIStreamRead(INI *INI, INIStream *stream)
         if(lineBuffer->Count > 0 && (lineBuffer->V[lineBuffer->Count - 1] == '\n' || stream->IOStreamCount == 0))
         {
             const char terminator = '\0';
-            Try(ListAdd(lineBuffer, &terminator), INIStreamStatusFatalFailure);
+            ListAdd(lineBuffer, &terminator);
             char *line = StripLeadingWhitespace(lineBuffer->V);
             
             if(*line == '[')
@@ -368,16 +368,15 @@ int INIStreamRead(INI *INI, INIStream *stream)
                 if(*StripLeadingWhitespace(line + 1) != '\n')
                     goto FailSection;
 
-                TryNotNull(INIAddSection(INI, sectionName), INIStreamStatusFatalFailure, 
-                    if(errno == EINVAL)
-                        goto FailSection;
-                );
+                if(INIAddSection(INI, sectionName) == NULL)
+                    goto FailSection;
+
                 ListClear(lineBuffer);
                 continue;
                     
                 FailSection:
                 ListClear(lineBuffer);
-                Throw(EINVAL, INIStreamStatusSectionHeaderParseFailed, "INI stream failed to parse section header");
+                return INIStreamStatusSectionHeaderParseFailed;
             }
             else if(*line == '\n' || *line == '#')
             {
@@ -415,10 +414,8 @@ int INIStreamRead(INI *INI, INIStream *stream)
                     section = section->NextSection;
 
                 INIPair *pair;
-                TryNotNull(pair = INIAddPair(INI, section, key), INIStreamStatusFatalFailure,
-                    if(errno == EINVAL)
-                        goto FailPair;
-                );
+                if((pair = INIAddPair(INI, section, key)) == NULL)
+                    goto FailPair;
 
                 switch(value[0])
                 {
@@ -429,13 +426,13 @@ int INIStreamRead(INI *INI, INIStream *stream)
                         if(value[valueLength - 1] != '"')
                             goto FailPair;
                         value[valueLength - 1] = '\0';
-                        Try(INISetString(INI, pair, value), INIStreamStatusFatalFailure);
+                        INISetString(INI, pair, value);
                         break;
                     }
                     default:
                     {
                         double valueFloat = strtod(value, NULL);
-                        Try(INISetFloat(INI, pair, valueFloat), INIStreamStatusFatalFailure);
+                        INISetFloat(INI, pair, valueFloat);
                         break;
                     }
                 }
@@ -445,7 +442,7 @@ int INIStreamRead(INI *INI, INIStream *stream)
 
                 FailPair:
                 ListClear(lineBuffer);
-                Throw(EINVAL, INIStreamStatusPairParseFailed, "INI stream failed to parse pair");
+                return INIStreamStatusPairParseFailed;
             }
         }
 
@@ -453,7 +450,7 @@ int INIStreamRead(INI *INI, INIStream *stream)
             break;
 
         char curChar = *stream->IOStream;
-        Try(ListAdd(lineBuffer, &curChar), INIStreamStatusFatalFailure);
+        ListAdd(lineBuffer, &curChar);
 
         stream->IOStream++;
         stream->IOStreamCount--;
@@ -464,8 +461,8 @@ int INIStreamRead(INI *INI, INIStream *stream)
 
 int INIStreamWrite(INI *INI, INIStream *stream)
 {
-    Assert(INI, EINVAL, INIStreamStatusFatalFailure);
-    Assert(stream, EINVAL, INIStreamStatusFatalFailure);
+    Assert(INI, EINVAL);
+    Assert(stream, EINVAL);
 
     ListChar *lineBuffer = (ListChar *)&stream->LineBuffer;
     
@@ -498,9 +495,9 @@ int INIStreamWrite(INI *INI, INIStream *stream)
 
             const char headerBegin = '[', headerEnd = ']';
 
-            Try(ListAdd(lineBuffer, &headerBegin), INIStreamStatusFatalFailure);
-            Try(ListAddRange(lineBuffer, stream->CurrentSection->Name, strlen(stream->CurrentSection->Name)), INIStreamStatusFatalFailure);
-            Try(ListAdd(lineBuffer, &headerEnd), INIStreamStatusFatalFailure);
+            ListAdd(lineBuffer, &headerBegin);
+            ListAddRange(lineBuffer, stream->CurrentSection->Name, strlen(stream->CurrentSection->Name));
+            ListAdd(lineBuffer, &headerEnd);
 
             stream->CurrentPair = stream->CurrentSection->FirstPair;
         }
@@ -510,24 +507,24 @@ int INIStreamWrite(INI *INI, INIStream *stream)
 
             const char separator[] = " = ";
 
-            Try(ListAddRange(lineBuffer, stream->CurrentPair->Key, strlen(stream->CurrentPair->Key)), INIStreamStatusFatalFailure);
-            Try(ListAddRange(lineBuffer, separator, sizeof(separator) - 1), INIStreamStatusFatalFailure);
+            ListAddRange(lineBuffer, stream->CurrentPair->Key, strlen(stream->CurrentPair->Key));
+            ListAddRange(lineBuffer, separator, sizeof(separator) - 1);
 
             switch(stream->CurrentPair->Type)
             {
                 case INITypeString:
                 {
                     char quote = '"';
-                    Try(ListAdd(lineBuffer, &quote), INIStreamStatusFatalFailure);
-                    Try(ListAddRange(lineBuffer, stream->CurrentPair->Value, strlen(stream->CurrentPair->Value)), INIStreamStatusFatalFailure);
-                    Try(ListAdd(lineBuffer, &quote), INIStreamStatusFatalFailure);
+                    ListAdd(lineBuffer, &quote);
+                    ListAddRange(lineBuffer, stream->CurrentPair->Value, strlen(stream->CurrentPair->Value));
+                    ListAdd(lineBuffer, &quote);
                     break;
                 }
                 case INITypeFloat:
                 {
                     char buffer[256];
                     snprintf(buffer, sizeof(buffer), "%g", *(double *)stream->CurrentPair->Value);
-                    Try(ListAddRange(lineBuffer, buffer, strlen(buffer)), INIStreamStatusFatalFailure);
+                    ListAddRange(lineBuffer, buffer, strlen(buffer));
                     break;
                 }
                 case INITypeInvalid:
@@ -543,7 +540,7 @@ int INIStreamWrite(INI *INI, INIStream *stream)
         }
 
         const char newline = '\n';
-        Try(ListAdd(lineBuffer, &newline), INIStreamStatusFatalFailure);
+        ListAdd(lineBuffer, &newline);
         stream->LineBufferRead = 0;
     }
 }
@@ -555,16 +552,20 @@ void INIStreamFree(INIStream *stream)
 
 int INIRead(INI *INI, char *fileName)
 {
-    Assert(INI, EINVAL, INIStreamStatusFatalFailure);
-    Assert(fileName, EINVAL, INIStreamStatusFatalFailure);
+    INIStream stream = INIStreamDefault;
+    FILE *file = NULL;
+
+    Assert(INI, EINVAL);
+    Assert(fileName, EINVAL);
+
+    ExitInit();
 
     int retVal = INIStreamStatusSuccess;
 
-    FILE *file = fopen(fileName, "r");
-    Assert(file != NULL, errno, INIStreamStatusFatalFailure);
+    file = fopen(fileName, "r");
+    Assert(file != NULL, errno);
 
     char buffer[256];
-    INIStream stream = INIStreamDefault;
     size_t sectionParseFailCount = 0;
 
     while(1)
@@ -578,9 +579,6 @@ int INIRead(INI *INI, char *fileName)
             int code = INIStreamRead(INI, &stream);
             switch(code)
             {
-                case INIStreamStatusFatalFailure:
-                    retVal = INIStreamStatusFatalFailure;
-                    goto End;
                 case INIStreamStatusSuccess:
                     goto Continue;
                 case INIStreamStatusPairParseFailed:
@@ -589,7 +587,8 @@ int INIRead(INI *INI, char *fileName)
                 {
                     char fallbackSectionName[64];
                     snprintf(fallbackSectionName, sizeof(fallbackSectionName), "ParseFailed_%zu", sectionParseFailCount);
-                    INIAddSection(INI, fallbackSectionName);
+                    while(INIAddSection(INI, fallbackSectionName) == NULL)
+                        sectionParseFailCount++;
                     sectionParseFailCount++;
                     continue;
                 }
@@ -600,27 +599,32 @@ int INIRead(INI *INI, char *fileName)
 
         if(feof(file))
             break;
-        AssertDo(!ferror(file), ferror(file), retVal = INIStreamStatusFatalFailure; goto End;);
+        Assert(!ferror(file), ferror(file));
     }
 
-    End:
+    ExitBegin;
     fclose(file);
     INIStreamFree(&stream);
+    ExitEnd;
+
     return retVal;
 }
 
 int INIWrite(INI *INI, char *fileName)
 {
-    Assert(INI, EINVAL, INIStreamStatusFatalFailure);
-    Assert(fileName, EINVAL, INIStreamStatusFatalFailure);
+    INIStream stream = INIStreamDefault;
+    FILE *file = NULL;
 
+    Assert(INI, EINVAL);
+    Assert(fileName, EINVAL);
+
+    ExitInit();
     int retVal = INIStreamStatusSuccess;
 
-    FILE *file = fopen(fileName, "w");
-    Assert(file, errno, INIStreamStatusFatalFailure);
+    file = fopen(fileName, "w");
+    Assert(file, errno);
 
     char buffer[256];
-    INIStream stream = INIStreamDefault;
 
     while (1)
     {
@@ -633,13 +637,10 @@ int INIWrite(INI *INI, char *fileName)
 
             switch(code)
             {
-                case INIStreamStatusFatalFailure:
-                    retVal = INIStreamStatusFatalFailure;
-                    goto End;
                 case INIStreamStatusSuccess:
                 {
                     fwrite(buffer, sizeof(char), sizeof(buffer) - stream.IOStreamCount, file);
-                    AssertDo(!ferror(file), ferror(file), retVal = INIStreamStatusFatalFailure;);
+                    Assert(!ferror(file), ferror(file));
                     goto End;
                 }
                 case INIStreamStatusContinue:
@@ -652,18 +653,21 @@ int INIWrite(INI *INI, char *fileName)
         Continue:
         
         fwrite(buffer, sizeof(char), sizeof(buffer), file);
-        AssertDo(!ferror(file), ferror(file), retVal = INIStreamStatusFatalFailure; goto End;);
+        Assert(!ferror(file), ferror(file));
     }
 
     End:
+    ExitBegin;
     fclose(file);
     INIStreamFree(&stream);
+    ExitEnd;
+
     return retVal;
 }
 
 void INIFree(INI *INI)
 {
-    Assert(INI, EINVAL, );
+    Assert(INI, EINVAL);
 
     INIArena *arena = INI->Arena;
 

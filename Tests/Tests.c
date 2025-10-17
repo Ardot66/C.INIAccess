@@ -1,7 +1,7 @@
 #include <string.h>
 #include "INIAccess.h"
 #include "TestingUtilities.h"
-#include "Try.h"
+#include "Exception.h"
 
 const char *INIString = 
 "[Section]\n"
@@ -29,37 +29,45 @@ int main()
 {
     INI INI = INIDefault;
 
-    int code = INIRead(&INI, "Tests/TestINI.ini");
-    TEST(code, ==, 0, ErrorCurrentPrint(););
+    Exception exception;
+    TryBegin(exception);
+        int code = INIRead(&INI, "Tests/TestINI.ini");
+        TEST(code, ==, INIStreamStatusSuccess) 
 
-    TestINIValidity(&INI);
-    INIFree(&INI);
+        TestINIValidity(&INI);
+        INIFree(&INI);
 
-    INISection *section = INI.FirstSection;
-    INIPair *pair;
-    TEST((pair = INIFindPair(section, "Key")), !=, NULL, ErrorCurrentPrint(););
-    TEST(strcmp(pair->Key, "Key"), ==, 0);
+        INISection *section = INI.FirstSection;
+        INIPair *pair;
+        TEST((pair = INIFindPair(section, "Key")), !=, NULL);
+        TEST(strcmp(pair->Key, "Key"), ==, 0);
 
-    INIRemovePair(section, pair);
-    TEST(section->FirstPair, ==, pair->NextPair);
+        INIRemovePair(section, pair);
+        TEST(section->FirstPair, ==, pair->NextPair);
 
-    INI = INIDefault;
-    TEST((section = INIAddSection(&INI, "Section")), !=, NULL, ErrorCurrentPrint(););
-    TEST(INIAddString(&INI, section, "Key", "Value"), !=, NULL, ErrorCurrentPrint(););
-    TEST(INIAddFloat(&INI, section, "Number", 1), !=, NULL, ErrorCurrentPrint(););
+        INI = INIDefault;
+        TEST((section = INIAddSection(&INI, "Section")), !=, NULL);
+        TEST(INIAddString(&INI, section, "Key", "Value"), !=, NULL);
+        TEST(INIAddFloat(&INI, section, "Number", 1), !=, NULL);
+        
+        TestINIValidity(&INI);
+        
+        code = INIWrite(&INI, "Bin/OutINI.ini");
+        TEST(code, ==, 0);
+        INIFree(&INI);
+
+        FILE *file = fopen("Bin/OutINI.ini", "r");
+        char buffer[256];
+        size_t read = fread(buffer, 1, sizeof(buffer), file);
+        buffer[read] = '\0';
+        TEST(strcmp(INIString, buffer), ==, 0);
+        fclose(file);
+    TryEnd;
+
+    if(exception.Type)
+        PrintException(exception);
+
+    TEST(exception.Type, ==, 0);
     
-    TestINIValidity(&INI);
-    
-    code = INIWrite(&INI, "Bin/OutINI.ini");
-    TEST(code, ==, 0, ErrorCurrentPrint(););
-    INIFree(&INI);
-
-    FILE *file = fopen("Bin/OutINI.ini", "r");
-    char buffer[256];
-    size_t read = fread(buffer, 1, sizeof(buffer), file);
-    buffer[read] = '\0';
-    TEST(strcmp(INIString, buffer), ==, 0);
-    fclose(file);
-
     TestsEnd();
 }
